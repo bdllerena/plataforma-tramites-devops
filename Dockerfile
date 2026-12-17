@@ -19,6 +19,7 @@ RUN CGO_ENABLED=0 GOOS=linux go build \
 # distroless sin shell ni gestor de paquetes; la variante :nonroot ya trae UID 65532.
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/tramites /tramites
-USER nonroot:nonroot
+# UID numérico: verificable por el host (runAsNonRoot) y por hadolint DL3066.
+USER 65532:65532
 EXPOSE 8080
 ENTRYPOINT ["/tramites"]
