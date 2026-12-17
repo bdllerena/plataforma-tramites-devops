@@ -38,10 +38,15 @@ resource "google_billing_budget" "project" {
     spend_basis       = "FORECASTED_SPEND"
   }
 
-  all_updates_rule {
-    # Notifica a los administradores de facturación + correo opcional.
-    disable_default_iam_recipients   = false
-    monitoring_notification_channels = google_monitoring_notification_channel.budget_email[*].id
+  # Por defecto avisa a los administradores de facturación. El bloque solo se
+  # declara si hay correo extra: con valores por defecto la API lo devuelve
+  # vacío y Terraform vería un diff perpetuo (falso drift).
+  dynamic "all_updates_rule" {
+    for_each = var.budget_alert_email == "" ? [] : [1]
+    content {
+      disable_default_iam_recipients   = false
+      monitoring_notification_channels = google_monitoring_notification_channel.budget_email[*].id
+    }
   }
 
   depends_on = [google_project_service.apis]
