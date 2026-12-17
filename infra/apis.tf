@@ -1,3 +1,5 @@
+# cloudresourcemanager se habilita en bootstrap: este stack la necesita para
+# leer el proyecto (data.google_project) antes de poder habilitar nada.
 locals {
   apis = [
     "artifactregistry.googleapis.com",
@@ -7,7 +9,6 @@ locals {
     "iamcredentials.googleapis.com", # WIF: impersonación de la SA del pipeline
     "sts.googleapis.com",            # WIF: intercambio de token OIDC
     "billingbudgets.googleapis.com",
-    "cloudresourcemanager.googleapis.com",
   ]
 }
 

@@ -27,6 +27,17 @@ provider "google" {
   region  = var.region
 }
 
+
+# APIs que Terraform necesita para operar el stack principal (lectura del
+# proyecto). Se habilitan aquí porque el stack principal no puede habilitarlas
+# antes de usarlas.
+resource "google_project_service" "bootstrap" {
+  for_each = toset(["cloudresourcemanager.googleapis.com", "serviceusage.googleapis.com"])
+
+  service            = each.value
+  disable_on_destroy = false
+}
+
 resource "google_storage_bucket" "tfstate" {
   name     = "${var.project_id}-tfstate"
   location = var.region
