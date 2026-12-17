@@ -1,0 +1,8 @@
+# Copiar a terraform.tfvars (ignorado por git) y completar.
+project_id         = "devops-518015"
+region             = "us-central1"
+github_repository  = "bdllerena/plataforma-tramites-devops"
+billing_account_id = "XXXXXX-XXXXXX-XXXXXX"
+budget_amount      = 10
+budget_currency    = "USD"
+budget_alert_email = ""
