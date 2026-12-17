@@ -30,7 +30,7 @@ flowchart LR
 |---|---|
 | `app/` | API en Go (solo stdlib): `GET /health` y `GET /v1/tramites/{numero}` (exige `X-API-Key`) |
 | `Dockerfile` | Multistage `golang:1.27-alpine` → `distroless/static:nonroot` (~10 MB, sin shell, UID 65532) |
-| `infra/bootstrap/` | Crea el bucket GCS del estado remoto (único stack con estado local) |
+| `infra/bootstrap/` | Crea el bucket GCS del estado remoto y habilita las APIs que Terraform necesita para leer el proyecto (único stack con estado local) |
 | `infra/` | Artifact Registry, Cloud Run, Secret Manager, service accounts, WIF, IAM, presupuesto |
 | `.github/workflows/ci.yml` | Check obligatorio del PR: título Conventional Commit, `go vet/test`, hadolint, build, verificación no-root, `terraform fmt/validate`, gitleaks |
 | `.github/workflows/deploy.yml` | En merge a `main`: test → WIF → build → push `sha-<commit>` → deploy por digest → smoke test |
@@ -106,8 +106,8 @@ cd bootstrap && terraform destroy -var="project_id=devops-518015"
 
 ## Estándares aplicados
 
-- **Trunk-based:** ramas `feature/DEVOPS-xx-...` y PR a `main`. `main` está protegida: exige PR y los checks de `ci` en verde, y no admite force-push.
-- **Conventional Commits:** en cada commit, y el título del PR se valida en CI.
+- **Trunk-based:** ramas `feature/DEVOPS-xx-...` y PR a `main`. `main` está protegida: exige PR, los 4 checks de `ci` en verde, rama actualizada e historial lineal. No admite force-push ni borrado, y la regla aplica también a administradores. El repo es **público** porque GitHub no permite branch protection en repos privados de cuentas gratuitas. De paso, los evaluadores tienen acceso de lectura.
+- **Conventional Commits:** en cada commit. El repo solo permite *squash merge* y el título del PR, validado en CI, pasa a ser el commit en `main`. Las líneas `Co-Authored-By` se conservan en el cuerpo del commit.
 - **Archivos mínimos:** `README.md`, `.gitignore` y `.env.example`, este último sin valores.
 - **Dockerfile:** multistage, con usuario no-root. CI falla si la imagen corre como root.
 - **Versiones:** imágenes con tag `sha-<12 chars>`. Artifact Registry tiene *tags inmutables* y el deploy se hace por **digest**. Las actions de GitHub están fijadas por SHA.
@@ -141,6 +141,13 @@ Ninguna identidad tiene roles a nivel de proyecto.
 5. **Bootstrap del bucket de estado en un stack aparte, con estado local.** Así se resuelve el problema del huevo y la gallina, y todo sigue siendo `terraform destroy`-able. *Descarté* crearlo con `gcloud` (queda fuera de IaC) y migrar el estado del stack principal (es un paso manual frágil).
 
 6. **Go con solo la librería estándar y una imagen distroless.** La imagen pesa ~10 MB, no tiene shell ni dependencias de terceros que parchear, y arranca rápido, lo que acorta el cold start. *Descarté* Python, que da una imagen más grande y arranques más lentos para el mismo resultado.
+
+## Problemas encontrados al montarlo
+
+- **`cloudresourcemanager` deshabilitada:** el stack principal lee el proyecto (`data.google_project`) antes de poder habilitar APIs. Se movió al bootstrap.
+- **Diff perpetuo en el presupuesto:** un `all_updates_rule` con valores por defecto vuelve vacío de la API, y Terraform proponía cambiarlo en cada `plan`. Eso habría sido falso drift. Ahora el bloque solo se declara si hay correo adicional.
+- **Error interno de Cloud Run en el primer `apply`:** pasó con la API recién habilitada en un proyecto nuevo. Terraform marcó el servicio como *tainted* y un segundo `apply` lo recreó sin cambios de código.
+- **CI:** gitleaks-action necesita `pull-requests: read` para listar los commits del PR. hadolint (DL3066) pidió un UID numérico (`USER 65532:65532`), que además es lo que exige `runAsNonRoot`.
 
 ## Pendiente (lo que haría después)
 
