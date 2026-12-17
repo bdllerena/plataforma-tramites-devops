@@ -31,6 +31,9 @@ jobs:
   app:
     name: app (test + build)
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write # subir resultados de Trivy a la pestaña Security
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -55,6 +58,48 @@ jobs:
           if [[ -z "$user" || "$user" == "root" || "$user" == "0" ]]; then
             echo "::error::La imagen corre como root"; exit 1
           fi
+      - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: v0.77.0
+          cache: true
+      - name: "Trivy: vulnerabilidades de la imagen (OS + binario Go)"
+        run: |
+          # Reporte completo para la pestaña Security (no bloquea).
+          trivy image --quiet --format sarif --output trivy-image.sarif tramites-api:ci
+          # Gate: bloquea solo CRITICAL/HIGH que YA tienen parche disponible.
+          trivy image --exit-code 1 --severity CRITICAL,HIGH --ignore-unfixed tramites-api:ci
+      - name: Publicar resultados de la imagen
+        if: always() && hashFiles('trivy-image.sarif') != ''
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: trivy-image.sarif
+          category: trivy-image
+
+  trivy-config:
+    name: trivy (iac + dockerfile)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: v0.77.0
+          cache: true
+      - name: "Trivy: misconfiguraciones en Terraform y Dockerfile"
+        run: |
+          # Excepciones aceptadas y justificadas en .trivyignore.yaml.
+          trivy config --quiet --ignorefile .trivyignore.yaml \
+            --format sarif --output trivy-config.sarif .
+          trivy config --exit-code 1 --severity CRITICAL,HIGH \
+            --ignorefile .trivyignore.yaml .
+      - name: Publicar resultados de configuración
+        if: always() && hashFiles('trivy-config.sarif') != ''
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: trivy-config.sarif
+          category: trivy-config
 
   terraform:
     name: terraform (fmt + validate)
