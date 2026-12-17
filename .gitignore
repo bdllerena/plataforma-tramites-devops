@@ -1,0 +1,40 @@
+# Secretos y credenciales: nunca al repositorio
+.env
+.env.*
+!.env.example
+*.json.key
+*-key.json
+credentials*.json
+service-account*.json
+*.pem
+
+# Terraform
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+*.tfplan
+tfplan
+crash.log
+crash.*.log
+terraform.tfvars
+*.auto.tfvars
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
+
+# Go
+/app/tramites
+*.exe
+*.test
+*.out
+coverage.*
+
+# Editor / SO
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+.claude/
