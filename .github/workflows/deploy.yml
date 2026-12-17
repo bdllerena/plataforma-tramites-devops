@@ -1,0 +1,112 @@
+# Deploy continuo: cada merge a main construye, publica y despliega.
+# Autenticación con Workload Identity Federation (Parte B, opción 1): sin llaves JSON.
+#
+# Variables del repositorio (Settings > Secrets and variables > Actions > Variables).
+# No son secretos: son identificadores públicos que entrega `terraform output`.
+#   GCP_PROJECT_ID, GCP_REGION, GAR_REPO, WIF_PROVIDER, DEPLOYER_SA, CLOUD_RUN_SERVICE
+name: deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write # necesario para pedir el token OIDC que usa WIF
+
+# Nunca dos despliegues a la vez; el segundo espera, no cancela al primero.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: build, push y deploy
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: ${{ steps.deploy.outputs.url }}
+    env:
+      REGION: ${{ vars.GCP_REGION }}
+      SERVICE: ${{ vars.CLOUD_RUN_SERVICE }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: app/go.mod
+          cache: false
+
+      - name: Tests
+        working-directory: app
+        run: go test -count=1 ./...
+
+      - name: Autenticar en GCP (WIF)
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.WIF_PROVIDER }}
+          service_account: ${{ vars.DEPLOYER_SA }}
+
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+
+      - name: Versión de la imagen
+        id: version
+        run: |
+          # Versión inmutable = SHA corto del commit. Nunca :latest.
+          echo "tag=sha-${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
+          echo "image=${{ vars.GAR_REPO }}/tramites-api" >> "$GITHUB_OUTPUT"
+
+      - name: Build y push
+        id: push
+        env:
+          IMAGE: ${{ steps.version.outputs.image }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
+          docker build \
+            --build-arg VERSION="${TAG}" \
+            --label org.opencontainers.image.revision="${GITHUB_SHA}" \
+            --label org.opencontainers.image.source="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
+            -t "${IMAGE}:${TAG}" .
+          docker push "${IMAGE}:${TAG}"
+          # Se despliega por DIGEST: garantiza que corre exactamente lo construido.
+          digest=$(docker inspect --format='{{index .RepoDigests 0}}' "${IMAGE}:${TAG}")
+          echo "ref=${digest}" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy a Cloud Run
+        id: deploy
+        env:
+          IMAGE_REF: ${{ steps.push.outputs.ref }}
+        run: |
+          gcloud run deploy "${SERVICE}" \
+            --image="${IMAGE_REF}" \
+            --region="${REGION}" \
+            --quiet
+          url=$(gcloud run services describe "${SERVICE}" --region="${REGION}" --format='value(status.url)')
+          echo "url=${url}" >> "$GITHUB_OUTPUT"
+
+      - name: Smoke test
+        env:
+          URL: ${{ steps.deploy.outputs.url }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          health=$(curl -fsS --retry 5 --retry-delay 3 "${URL}/health")
+          echo "health: ${health}"
+          echo "${health}" | grep -q "\"version\":\"${TAG}\"" || { echo "::error::La versión desplegada no coincide"; exit 1; }
+          echo "${health}" | grep -q '"api_key_configurada":true' || { echo "::error::API_KEY no cargada desde Secret Manager"; exit 1; }
+          code=$(curl -s -o /dev/null -w '%{http_code}' "${URL}/v1/tramites/TR-2026-000001")
+          [[ "$code" == "401" ]] || { echo "::error::Se esperaba 401 sin API key, se obtuvo ${code}"; exit 1; }
+
+      - name: Resumen
+        env:
+          URL: ${{ steps.deploy.outputs.url }}
+          IMAGE_REF: ${{ steps.push.outputs.ref }}
+        run: |
+          {
+            echo "### Despliegue OK"
+            echo "- URL: ${URL}"
+            echo "- Imagen: \`${IMAGE_REF}\`"
+            echo "- Rollback: \`gcloud run services update-traffic ${SERVICE} --region=${REGION} --to-revisions=<REVISION>=100\`"
+          } >> "$GITHUB_STEP_SUMMARY"
