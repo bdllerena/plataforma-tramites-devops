@@ -32,7 +32,7 @@ flowchart LR
 | `Dockerfile` | Multistage `golang:1.27-alpine` → `distroless/static:nonroot` (~10 MB, sin shell, UID 65532) |
 | `infra/bootstrap/` | Crea el bucket GCS del estado remoto y habilita las APIs que Terraform necesita para leer el proyecto (único stack con estado local) |
 | `infra/` | Artifact Registry, Cloud Run, Secret Manager, service accounts, WIF, IAM, presupuesto |
-| `.github/workflows/ci.yml` | Check obligatorio del PR: título Conventional Commit, `go vet/test`, hadolint, build, verificación no-root, `terraform fmt/validate`, gitleaks |
+| `.github/workflows/ci.yml` | Check obligatorio del PR: título Conventional Commit, `go vet/test`, hadolint, build, verificación no-root, **Trivy** (imagen + IaC), `terraform fmt/validate`, gitleaks |
 | `.github/workflows/deploy.yml` | En merge a `main`: test → WIF → build → push `sha-<commit>` → deploy por digest → smoke test |
 
 ## Cómo desplegar desde cero
@@ -111,6 +111,7 @@ cd bootstrap && terraform destroy -var="project_id=devops-518015"
 - **Archivos mínimos:** `README.md`, `.gitignore` y `.env.example`, este último sin valores.
 - **Dockerfile:** multistage, con usuario no-root. CI falla si la imagen corre como root.
 - **Versiones:** imágenes con tag `sha-<12 chars>`. Artifact Registry tiene *tags inmutables* y el deploy se hace por **digest**. Las imágenes base del Dockerfile y las actions de GitHub también están fijadas por digest/SHA, y Dependabot propone las actualizaciones semanalmente mediante PR.
+- **Escaneo de seguridad:** Trivy revisa la imagen (paquetes del SO y binario Go) y la configuración (Terraform + Dockerfile) en cada PR. Bloquea CRITICAL/HIGH y publica todos los hallazgos en la pestaña *Security* de GitHub. Las excepciones aceptadas están justificadas en [`.trivyignore.yaml`](.trivyignore.yaml).
 - **Mínimo privilegio:** cada servicio tiene su propia service account, con roles a nivel de recurso (ver tabla).
 
 | Identidad | Rol | Alcance |
@@ -142,6 +143,8 @@ Ninguna identidad tiene roles a nivel de proyecto.
 
 6. **Go con solo la librería estándar y una imagen distroless.** La imagen pesa ~10 MB, no tiene shell ni dependencias de terceros que parchear, y arranca rápido, lo que acorta el cold start. *Descarté* Python, que da una imagen más grande y arranques más lentos para el mismo resultado.
 
+7. **Trivy bloquea solo CRITICAL/HIGH con parche disponible (`--ignore-unfixed`).** Un gate que falla por vulnerabilidades sin solución detiene los despliegues sin dar nada que hacer, y el equipo termina desactivándolo. El reporte completo sigue visible en *Security*. *Descarté* Snyk: requiere cuenta y token, y se solapa con Trivy + Dependabot. También descarté bloquear por cualquier severidad, porque una regla LOW nueva rompería CI sin aportar seguridad real.
+
 ## Problemas encontrados al montarlo
 
 - **`cloudresourcemanager` deshabilitada:** el stack principal lee el proyecto (`data.google_project`) antes de poder habilitar APIs. Se movió al bootstrap.
@@ -153,7 +156,7 @@ Ninguna identidad tiene roles a nivel de proyecto.
 
 - **Pipeline de infraestructura:** `terraform plan` comentado en el PR y `apply` al fusionar, con una SA de Terraform separada. Hoy Terraform se aplica desde la máquina del operador.
 - **Detección de drift (Parte B, opción 3):** `terraform plan -detailed-exitcode` programado.
-- **Supply chain:** escaneo de la imagen (Artifact Analysis o Trivy), SBOM y Binary Authorization (opción 2).
+- **Supply chain:** SBOM firmado y Binary Authorization (opción 2), para que solo corran en Cloud Run imágenes atestadas por el pipeline.
 - **Exposición:** Load Balancer con Cloud Armor (WAF y rate limiting) y dominio propio. La `X-API-Key` de esta prueba es un control de demo, no autenticación de ciudadanos.
 - **Observabilidad:** SLO de disponibilidad y latencia, uptime check y alerta de error budget.
 - **Endurecer WIF:** condicionar por `repository_id` y `repository_owner_id`, que son inmutables, en lugar del nombre del repo.
