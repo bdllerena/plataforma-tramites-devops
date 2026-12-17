@@ -1,0 +1,18 @@
+# Excepciones ACEPTADAS de Trivy. Cada una lleva su justificación y se revisa
+# en PR como cualquier otro cambio: aceptar un riesgo es una decisión explícita.
+misconfigurations:
+  - id: GCP-0066
+    paths:
+      - "infra/bootstrap/main.tf"
+    statement: >-
+      Bucket de estado sin CMEK. Google cifra en reposo por defecto; CMEK suma
+      Cloud KMS (costo y operación de llaves) sin beneficio real para una prueba
+      con presupuesto de USD 10. En producción con datos regulados: CMEK.
+
+  - id: DS-0026
+    paths:
+      - "Dockerfile"
+    statement: >-
+      Sin HEALTHCHECK. Cloud Run ignora la instrucción HEALTHCHECK de Docker y
+      usa sus propios startup/liveness probes sobre /health (infra/cloudrun.tf).
+      Además distroless no tiene shell ni curl para ejecutarla.
