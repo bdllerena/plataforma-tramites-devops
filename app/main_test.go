@@ -17,11 +17,11 @@ func TestEndpoints(t *testing.T) {
 		want   int
 	}{
 		{"health sin key", "/health", "", http.StatusOK},
-		{"tramite sin key", "/v1/tramites/TR-2026-000001", "", http.StatusUnauthorized},
-		{"tramite key incorrecta", "/v1/tramites/TR-2026-000001", "otra", http.StatusUnauthorized},
-		{"tramite existente", "/v1/tramites/TR-2026-000001", key, http.StatusOK},
-		{"tramite inexistente", "/v1/tramites/TR-2026-999999", key, http.StatusNotFound},
-		{"numero invalido", "/v1/tramites/abc", key, http.StatusBadRequest},
+		{"tramite sin key", "/v1/tramites-nules/TR-2026-000001", "", http.StatusUnauthorized},
+		{"tramite key incorrecta", "/v1/tramites-nules/TR-2026-000001", "otra", http.StatusUnauthorized},
+		{"tramite existente", "/v1/tramites-nules/TR-2026-000001", key, http.StatusOK},
+		{"tramite inexistente", "/v1/tramites-nules/TR-2026-999999", key, http.StatusNotFound},
+		{"numero invalido", "/v1/tramites-nules/abc", key, http.StatusBadRequest},
 	}
 
 	for _, tc := range cases {
@@ -41,7 +41,7 @@ func TestEndpoints(t *testing.T) {
 
 func TestSinAPIKeyConfigurada(t *testing.T) {
 	mux := newMux("")
-	req := httptest.NewRequest(http.MethodGet, "/v1/tramites/TR-2026-000001", nil)
+	req := httptest.NewRequest(http.MethodGet, "/v1/tramites-nules/TR-2026-000001", nil)
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
 	if rec.Code != http.StatusServiceUnavailable {
