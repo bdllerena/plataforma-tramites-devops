@@ -108,7 +108,7 @@ func newMux(apiKey string) *http.ServeMux {
 			"api_key_configurada": apiKey != "",
 		})
 	})
-	mux.Handle("GET /v1/tramites/{numero}", requireAPIKey(apiKey, http.HandlerFunc(getTramite)))
+	mux.Handle("GET /v1/tramites-nules/{numero}", requireAPIKey(apiKey, http.HandlerFunc(getTramite)))
 	return mux
 }
 
