@@ -96,7 +96,7 @@ jobs:
           echo "health: ${health}"
           echo "${health}" | grep -q "\"version\":\"${TAG}\"" || { echo "::error::La versión desplegada no coincide"; exit 1; }
           echo "${health}" | grep -q '"api_key_configurada":true' || { echo "::error::API_KEY no cargada desde Secret Manager"; exit 1; }
-          code=$(curl -s -o /dev/null -w '%{http_code}' "${URL}/v1/tramites/TR-2026-000001")
+          code=$(curl -s -o /dev/null -w '%{http_code}' "${URL}/v1/tramites-nules/TR-2026-000001")
           [[ "$code" == "401" ]] || { echo "::error::Se esperaba 401 sin API key, se obtuvo ${code}"; exit 1; }
 
       - name: Resumen
